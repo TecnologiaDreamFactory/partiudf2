@@ -150,24 +150,20 @@ export const adminRoutes: Route[] = [
       const to = new Date(q.get('to') ?? '');
       if (isNaN(from.getTime()) || isNaN(to.getTime())) throw badRequest('Período inválido');
       const where = { startedAt: { gte: from, lt: to } };
-      const [trips, people] = await Promise.all([
-        prisma.trip.findMany({
-          where,
-          orderBy: { startedAt: 'desc' },
-          select: {
-            id: true,
-            status: true,
-            startedAt: true,
-            endedAt: true,
-            driver: { select: { name: true, email: true } },
-            _count: { select: { viewers: true } },
-          },
-        }),
-        // pessoas diferentes no periodo (o mesmo aparelho em varias viagens conta 1)
-        prisma.tripViewer.groupBy({ by: ['visitorId'], where: { trip: where } }),
-      ]);
+      const trips = await prisma.trip.findMany({
+        where,
+        orderBy: { startedAt: 'desc' },
+        select: {
+          id: true,
+          status: true,
+          startedAt: true,
+          endedAt: true,
+          passengerCount: true,
+          driver: { select: { name: true, email: true } },
+        },
+      });
       return {
-        uniqueViewers: people.length,
+        totalPassengers: trips.reduce((sum, t) => sum + (t.passengerCount ?? 0), 0),
         trips: trips.map((t) => ({
           id: t.id,
           status: t.status,
@@ -176,7 +172,7 @@ export const adminRoutes: Route[] = [
           durationMinutes: t.endedAt ? Math.round((t.endedAt.getTime() - t.startedAt.getTime()) / 60000) : null,
           driverName: t.driver.name,
           driverEmail: t.driver.email,
-          viewers: t._count.viewers,
+          passengerCount: t.passengerCount,
         })),
       };
     },

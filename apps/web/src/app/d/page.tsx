@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -8,6 +8,7 @@ import {
   fetchAuthMe,
   fetchTripStatus,
   fetchTripSnapshot,
+  setTripPassengers,
 } from '@/lib/api';
 import { maskDisplayName } from '@/lib/privacy';
 import { getToken, getUser, requireAuth, logout } from '@/lib/auth';
@@ -19,9 +20,78 @@ import { MapView } from '@/components/MapView';
 import { spreadLatLng } from '@/lib/map/utils';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { Input } from '@/components/ui/Input';
 import type { Socket } from '@/lib/socket';
 
 const COLLECTED_STORAGE_PREFIX = 'dreamdriver_collected_';
+
+/** Motorista informa quantos passageiros embarcaram (vai para o relatório do admin). */
+function PassengerCountCard({
+  tripId,
+  saved,
+  setSaved,
+}: {
+  tripId: string;
+  saved: number | null;
+  // eslint-disable-next-line no-unused-vars -- nome de parametro num tipo
+  setSaved: (n: number | null) => void;
+}) {
+  const [value, setValue] = useState(saved == null ? '' : String(saved));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  // app reaberto no meio da viagem: mostra o que já foi salvo
+  useEffect(() => {
+    apiFetch<{ id: string; passengerCount: number | null } | null>('/trips/active')
+      .then((t) => {
+        if (t?.id === tripId && t.passengerCount != null) {
+          setSaved(t.passengerCount);
+          setValue(String(t.passengerCount));
+        }
+      })
+      .catch(() => {});
+  }, [tripId, setSaved]);
+
+  const count = Number(value);
+  const valid = value !== '' && Number.isInteger(count) && count >= 0 && count <= 100;
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!valid) return;
+    setSaving(true);
+    setError('');
+    try {
+      await setTripPassengers(tripId, count);
+      setSaved(count);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível salvar');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card className="mb-4">
+      <form onSubmit={save} className="flex flex-col gap-3">
+        <Input
+          label="Passageiros que embarcaram"
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={100}
+          step={1}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          error={error || undefined}
+          hint={saved != null ? `Salvo: ${saved}` : 'Atualize sempre que alguém embarcar.'}
+        />
+        <Button type="submit" disabled={!valid || saving || count === saved}>
+          {saving ? 'Salvando...' : 'Salvar'}
+        </Button>
+      </form>
+    </Card>
+  );
+}
 
 type CollectedData = {
   collected: string[];
@@ -162,6 +232,8 @@ export default function DriverPage() {
   const router = useRouter();
   const [authOk, setAuthOk] = useState<boolean | null>(null);
   const [tripId, setTripId] = useState<string | null>(null);
+  /** passageiros salvos nesta viagem; sem isso não encerra */
+  const [passengerCount, setPassengerCount] = useState<number | null>(null);
   // Nome do motorista logado ("Boa viagem, ..."). Vem do banco: o admin pode ter mudado.
   const [myName, setMyName] = useState<string | null>(null);
   const [vanPosition, setVanPosition] = useState<VanPositionExtended | null>(null);
@@ -317,6 +389,7 @@ export default function DriverPage() {
     setPickupPoints([]);
     setCollectedPickupPoints(new Set());
     setCountsAtRecollect({});
+    setPassengerCount(null);
     setHasActiveTrip(false);
   }, [clearVanMarker]);
 
@@ -578,7 +651,14 @@ export default function DriverPage() {
           </Link>
           <button
             type="button"
-            onClick={logout}
+            onClick={() => {
+              // sair encerra a viagem: mesma regra do botão "Encerrar viagem"
+              if (hasActiveTrip && passengerCount == null) {
+                setError('Informe quantos passageiros embarcaram antes de sair.');
+                return;
+              }
+              logout();
+            }}
             className="rounded-lg border border-df-border px-3 py-1.5 text-sm text-df-muted transition hover:bg-df-surface-2 focus:outline-none focus:ring-2 focus:ring-dream-blue/30"
           >
             Sair
@@ -695,11 +775,18 @@ export default function DriverPage() {
             </div>
           </Card>
 
+          <PassengerCountCard key={tripId} tripId={tripId} saved={passengerCount} setSaved={setPassengerCount} />
+
           <Card className="mb-4">
+            {passengerCount == null && (
+              <p className="mb-3 text-sm text-df-warning">
+                Salve quantos passageiros embarcaram para poder encerrar a viagem.
+              </p>
+            )}
             <Button
               variant="dangerSolid"
               onClick={handleEndTrip}
-              disabled={loading}
+              disabled={loading || passengerCount == null}
             >
               {loading ? 'Encerrando...' : 'Encerrar viagem'}
             </Button>

@@ -1,5 +1,4 @@
 import 'server-only';
-import { createHmac } from 'node:crypto';
 import { prisma } from '@/server/db';
 import { broadcast } from '@/server/realtime';
 import {
@@ -11,7 +10,6 @@ import {
   readBody,
   requireActiveUser,
   requireUser,
-  str,
 } from '@/server/http';
 import { toEnriched, checkinInclude } from '@/server/routes/checkins';
 import type { Route } from '@/server/router';
@@ -21,15 +19,8 @@ import type { Route } from '@/server/router';
  * mensagem do Supabase Realtime POR passageiro: e isso que gasta a cota do plano.
  */
 const MIN_LOCATION_INTERVAL_MS = 2000;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// ponytail: operadoras de celular (CGNAT) poem muita gente no mesmo IP; 30 cobre uma van cheia esperando.
-const MAX_VIEWERS_PER_IP = 30;
-
-/** HMAC do IP do cliente (a Vercel sobrescreve x-real-ip/x-forwarded-for: o cliente nao forja). */
-function clientIpHash(req: Request): string {
-  const ip = req.headers.get('x-real-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local';
-  return createHmac('sha256', process.env.JWT_SECRET ?? '').update(ip).digest('hex').slice(0, 32);
-}
+// ponytail: teto so contra numero digitado errado; uma van nao passa disso.
+const MAX_PASSENGERS = 100;
 
 // Nome do motorista vai no status publico: o /p mostra no balao da van.
 const withDriverName = { driver: { select: { name: true } } } as const;
@@ -119,6 +110,9 @@ export const tripRoutes: Route[] = [
       const trip = await prisma.trip.findUnique({ where: { id } });
       if (!trip) throw notFound('Viagem não encontrada');
       if (trip.driverId !== userId) throw forbidden('Esta não é a sua viagem');
+      if (trip.status === 'ACTIVE' && trip.passengerCount == null) {
+        throw badRequest('Informe quantos passageiros embarcaram antes de encerrar a viagem');
+      }
       await endTrips([id]);
       return { ok: true };
     },
@@ -175,27 +169,20 @@ export const tripRoutes: Route[] = [
     },
   ],
   [
-    // Publico: a pagina inicial avisa "este aparelho acompanhou a viagem" (relatorio do admin).
-    // Cada rede (IP) conta no maximo MAX_VIEWERS_PER_IP pessoas por viagem; acima disso responde ok
-    // mas nao conta (UUID aleatorio em loop nao infla mais o relatorio).
+    // O motorista informa quantos passageiros embarcaram (vai para o relatorio do admin).
     'POST',
-    '/trips/:id/view',
+    '/trips/:id/passengers',
     async (req, { id }) => {
-      const visitorId = str((await readBody(req)).visitorId);
-      if (!UUID_RE.test(visitorId)) throw badRequest('visitorId inválido');
-      const trip = await prisma.trip.findUnique({ where: { id }, select: { status: true } });
-      if (!trip || trip.status !== 'ACTIVE') throw notFound('Viagem não encontrada');
-      const ipHash = clientIpHash(req);
-      // trava por (viagem, rede) dentro da transacao: pedidos simultaneos nao furam o limite
-      await prisma.$transaction([
-        prisma.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id + ipHash}))`,
-        prisma.$executeRaw`
-          INSERT INTO "TripViewer" ("tripId", "visitorId", "ipHash")
-          SELECT ${id}, ${visitorId}::uuid, ${ipHash}
-          WHERE (SELECT count(*) FROM "TripViewer" WHERE "tripId" = ${id} AND "ipHash" = ${ipHash}) < ${MAX_VIEWERS_PER_IP}
-          ON CONFLICT DO NOTHING`,
-      ]);
-      return { ok: true };
+      const { userId } = await requireActiveUser(req, ['DRIVER']);
+      const count = num((await readBody(req)).count);
+      if (count === undefined || !Number.isInteger(count) || count < 0 || count > MAX_PASSENGERS) {
+        throw badRequest(`Informe um número de 0 a ${MAX_PASSENGERS}`);
+      }
+      const trip = await prisma.trip.findUnique({ where: { id }, select: { driverId: true } });
+      if (!trip) throw notFound('Viagem não encontrada');
+      if (trip.driverId !== userId) throw forbidden('Esta não é a sua viagem');
+      await prisma.trip.update({ where: { id }, data: { passengerCount: count } });
+      return { ok: true, passengerCount: count };
     },
   ],
   [

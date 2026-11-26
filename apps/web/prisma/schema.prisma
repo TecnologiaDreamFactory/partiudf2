@@ -75,7 +75,8 @@ model Trip {
   endedAt   DateTime?
   driver    User       @relation(fields: [driverId], references: [id])
   checkins  Checkin[]
-  viewers   TripViewer[]
+  /// Passageiros que embarcaram, informado pelo motorista no painel (relatorio do admin).
+  passengerCount Int?
 
   // Ultima posicao da van. Antes ficava na memoria do servidor Nest;
   // no serverless (Vercel) a memoria nao sobrevive entre requisicoes.
@@ -87,19 +88,4 @@ model Trip {
   lastLocationAt DateTime?
 
   @@index([status, startedAt])
-}
-
-/// Quem acompanhou a viagem no /p. Passageiro nao tem login: visitorId e um UUID
-/// aleatorio guardado no navegador (um por aparelho), sem dado pessoal.
-model TripViewer {
-  tripId      String
-  visitorId   String   @db.Uuid
-  firstSeenAt DateTime @default(now())
-  /// HMAC do IP (nunca o IP puro): limita quantas "pessoas" uma mesma rede registra por viagem.
-  ipHash      String?
-  trip        Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
-
-  @@id([tripId, visitorId])
-  @@index([visitorId])
-  @@index([tripId, ipHash])
 }

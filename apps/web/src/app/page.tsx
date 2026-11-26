@@ -23,7 +23,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { getSocket, type WsStatus } from '@/lib/socket';
-import { fetchTripStatus, fetchTripSnapshot, registerTripView } from '@/lib/api';
+import { fetchTripStatus, fetchTripSnapshot } from '@/lib/api';
 // import { apiFetch } from '@/lib/api'; // RESERVA
 // import { getUser } from '@/lib/auth'; // RESERVA
 // import { maskDisplayName } from '@/lib/privacy'; // RESERVA
@@ -42,26 +42,6 @@ import type { VanPositionExtended } from '@/components/MapView';
 import type { Socket } from '@/lib/socket';
 
 type TripUiState = 'LOADING' | 'NO_ACTIVE_TRIP' | 'ACTIVE_TRIP' | 'ERROR';
-
-const VISITOR_KEY = 'partiudf:visitor';
-
-/**
- * Id anônimo deste aparelho (UUID no localStorage), para o relatório contar quantas
- * pessoas acompanham cada viagem. Sem login e sem dado pessoal.
- */
-function getVisitorId(): string {
-  let id = localStorage.getItem(VISITOR_KEY);
-  if (!id) {
-    // randomUUID só existe em https/localhost; getRandomValues cobre http na rede local
-    id =
-      crypto.randomUUID?.() ??
-      '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) =>
-        (Number(c) ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (Number(c) / 4)))).toString(16),
-      );
-    localStorage.setItem(VISITOR_KEY, id);
-  }
-  return id;
-}
 
 /* RESERVA (desativada no MVP)
 interface PickupPointOption {
@@ -213,8 +193,6 @@ export default function PassengerPage() {
   }, []);
 
   const bootstrapAndJoin = useCallback(async (tid: string) => {
-    // Conta este aparelho na viagem (relatório do admin). Repetir não duplica.
-    registerTripView(tid, getVisitorId()).catch(() => {});
     try {
       const snapshot = await fetchTripSnapshot(tid);
       // setCheckins(snapshot.checkins as Checkin[]); // RESERVA

@@ -1,23 +1,23 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { fetchTripReport, type TripReport as Report } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
+import { formatMinutes } from './tripStats';
+
+// Recharts só baixa quando o relatório tem viagens (fora do bundle das outras telas).
+const TripPrintReport = dynamic(() => import('./TripChart').then((m) => m.TripPrintReport), { ssr: false });
 
 /** YYYY-MM-DD no fuso do aparelho ('sv-SE' formata assim). */
 const ymd = (d: Date) => d.toLocaleDateString('sv-SE');
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
 
-function formatDuration(min: number): string {
-  if (min < 60) return `${min} min`;
-  return `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}min`;
-}
-
 function downloadCsv(report: Report, from: string, to: string) {
   const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
-  const header = ['Inicio', 'Fim', 'Duracao (min)', 'Motorista', 'Email do motorista', 'Pessoas', 'Status'];
+  const header = ['Inicio', 'Fim', 'Duracao (min)', 'Motorista', 'Email do motorista', 'Passageiros', 'Status'];
   const rows = report.trips.map((t) =>
     [
       new Date(t.startedAt).toLocaleString('pt-BR'),
@@ -25,18 +25,18 @@ function downloadCsv(report: Report, from: string, to: string) {
       t.durationMinutes == null ? '' : String(t.durationMinutes),
       t.driverName ?? '',
       t.driverEmail,
-      String(t.viewers),
+      t.passengerCount == null ? '' : String(t.passengerCount),
       t.status === 'ACTIVE' ? 'Em andamento' : 'Encerrada',
     ]
       .map(escape)
       .join(','),
   );
   const totalMinutes = report.trips.reduce((sum, t) => sum + (t.durationMinutes ?? 0), 0);
-  // totais do período no fim da planilha ("pessoas" conta cada aparelho uma vez só)
+  // totais do período no fim da planilha
   const totals = [
     ['Total de viagens', String(report.trips.length)],
-    ['Tempo total', formatDuration(totalMinutes)],
-    ['Pessoas diferentes', String(report.uniqueViewers)],
+    ['Tempo total', formatMinutes(totalMinutes)],
+    ['Total de passageiros', String(report.totalPassengers)],
   ].map((r) => r.map(escape).join(','));
   // BOM: o Excel abre acentos certos
   const csv = '﻿' + [header.map(escape).join(','), ...rows, '', ...totals].join('\r\n');
@@ -49,8 +49,8 @@ function downloadCsv(report: Report, from: string, to: string) {
 }
 
 /**
- * Relatório de viagens: na tela só o período; o detalhe de cada viagem
- * (duração, motorista, pessoas) e os totais vão no CSV.
+ * Relatório de viagens: na tela só o período e os botões. O PDF (impressão) traz totais e
+ * gráficos; o CSV traz o detalhe de cada viagem (duração, motorista, passageiros).
  */
 export function TripReport() {
   const [from, setFrom] = useState(() => ymd(daysAgo(30)));
@@ -79,22 +79,40 @@ export function TripReport() {
   const trips = report?.trips ?? [];
 
   return (
-    <Card className="mb-6">
+    <Card className="print-area mb-6">
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-df-ink">relatório de viagens</h2>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          fullWidth={false}
-          disabled={!report || trips.length === 0}
-          onClick={() => report && downloadCsv(report, from, to)}
-        >
-          Baixar CSV
-        </Button>
+        <div className="flex gap-2 print:hidden">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            fullWidth={false}
+            disabled={!report || trips.length === 0}
+            onClick={() => report && downloadCsv(report, from, to)}
+          >
+            Baixar CSV
+          </Button>
+          {/* PDF pelo próprio navegador: "Salvar como PDF" na janela de impressão (só o relatório sai) */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            fullWidth={false}
+            disabled={!report || trips.length === 0}
+            onClick={() => window.print()}
+          >
+            Baixar PDF
+          </Button>
+        </div>
       </div>
 
-      <div className="mb-4 grid grid-cols-2 gap-3">
+      <p className="mb-4 hidden text-sm text-df-muted print:block">
+        Período: {new Date(`${from}T00:00`).toLocaleDateString('pt-BR')} a{' '}
+        {new Date(`${to}T00:00`).toLocaleDateString('pt-BR')}
+      </p>
+
+      <div className="mb-4 grid grid-cols-2 gap-3 print:hidden">
         <Input label="De" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
         <Input label="Até" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
       </div>
@@ -104,6 +122,17 @@ export function TripReport() {
       {loading && <p className="text-sm text-df-muted">Carregando…</p>}
       {!loading && trips.length === 0 && (
         <p className="text-sm text-df-muted">Nenhuma viagem nesse período.</p>
+      )}
+      {!loading && report && trips.length > 0 && (
+        <>
+          <p className="text-sm text-df-muted print:hidden">
+            {trips.length} {trips.length === 1 ? 'viagem' : 'viagens'} no período. Os gráficos saem no PDF.
+          </p>
+          {/* só na impressão: na tela o painel fica limpo */}
+          <div className="hidden print:block">
+            <TripPrintReport trips={trips} totalPassengers={report.totalPassengers} from={from} to={to} />
+          </div>
+        </>
       )}
     </Card>
   );

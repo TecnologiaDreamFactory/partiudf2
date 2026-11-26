@@ -199,3 +199,36 @@ html.lenis body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- Impressao / "Salvar como PDF" do relatorio ----------
+   So o .print-area sai no papel; o tema escuro vira tinta escura no branco
+   (o navegador nao imprime fundos por padrao). */
+@media print {
+  :root {
+    --df-ink: #111318;
+    --df-muted: #4b5563;
+    --df-surface: #ffffff;
+    --df-surface-2: #f3f4f6;
+    --df-border: #d1d5db;
+    --df-line-2: #e5e7eb;
+    color-scheme: light;
+  }
+  body {
+    background: #fff !important;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: absolute;
+    inset: 0 0 auto 0;
+    border: 0 !important;
+    box-shadow: none !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}

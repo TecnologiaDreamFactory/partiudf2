@@ -203,13 +203,13 @@ export interface TripReportRow {
   durationMinutes: number | null;
   driverName: string | null;
   driverEmail: string;
-  /** aparelhos que acompanharam a viagem no /p */
-  viewers: number;
+  /** passageiros que embarcaram, informado pelo motorista (null se não informou) */
+  passengerCount: number | null;
 }
 
 export interface TripReport {
-  /** pessoas (aparelhos) diferentes no período */
-  uniqueViewers: number;
+  /** soma dos passageiros informados no período */
+  totalPassengers: number;
   trips: TripReportRow[];
 }
 
@@ -219,11 +219,11 @@ export async function fetchTripReport(from: Date, to: Date): Promise<TripReport>
   return apiFetch<TripReport>(`/admin/reports/trips?${q}`);
 }
 
-/** POST /trips/:id/view — público: este aparelho acompanhou a viagem. */
-export async function registerTripView(tripId: string, visitorId: string): Promise<void> {
-  await apiFetch(`/trips/${encodeURIComponent(tripId)}/view`, {
+/** POST /trips/:id/passengers — motorista informa quantos passageiros embarcaram. */
+export async function setTripPassengers(tripId: string, count: number): Promise<void> {
+  await apiFetch(`/trips/${encodeURIComponent(tripId)}/passengers`, {
     method: 'POST',
-    body: JSON.stringify({ visitorId }),
+    body: JSON.stringify({ count }),
   });
 }
 
