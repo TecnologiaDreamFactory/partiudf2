@@ -498,7 +498,7 @@ Empacotar o web app dentro de uma WebView Android. Gera `.apk`/`.aab`, distribui
 - [ ] Migrar `/d` (motorista) para o novo design system
 - [ ] Migrar `/admin` (~769 linhas)
 - [ ] Migrar `/profile` (~201 linhas)
-- [ ] Gerar ícones PWA em vários tamanhos (192×192, 512×512, maskable) a partir do logo
+- [x] Gerar ícones PWA em vários tamanhos (192×192, 512×512, maskable) a partir do logo — ver [sessao-2026-12-07-icones-pwa.md](sessao-2026-12-07-icones-pwa.md)
 - [ ] HTTPS local para testar GPS no celular via IP (ngrok / cloudflared / mkcert)
 - [ ] Trocar `<img>` por `<Image>` do `next/image` nos lugares marcados pelo lint
 - [ ] Executar a Fase 1 do plano: PWA + Web Push
